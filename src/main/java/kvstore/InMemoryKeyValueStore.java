@@ -35,6 +35,9 @@ public class InMemoryKeyValueStore<V> {
     }
 
     public static synchronized <V> void initialize() {
+        if (instance != null) {
+            throw new IllegalStateException("InMemoryKeyValueStore is already initialized");
+        }
         System.out.println("[" + Thread.currentThread().getName() + "] " + "STORE initializing");
         instance = new InMemoryKeyValueStore<V>();
         System.out.println("[" + Thread.currentThread().getName() + "] " + "STORE initialized");
@@ -42,18 +45,25 @@ public class InMemoryKeyValueStore<V> {
 
     @SuppressWarnings("unchecked")
     public static <V> InMemoryKeyValueStore<V> getInstance() {
-        return (InMemoryKeyValueStore<V>) instance;
+        InMemoryKeyValueStore<V> store = (InMemoryKeyValueStore<V>) instance;
+        if (store == null) {
+            throw new IllegalStateException("InMemoryKeyValueStore is not initialized");
+        }
+        return store;
     }
 
     public void set(String key, ValueEntry<V> entry) {
+        ensureRunning();
         setOperation.execute(key, entry);
     }
 
     public V get(String key) {
+        ensureRunning();
         return getOperation.execute(key);
     }
 
     public boolean delete(String key) {
+        ensureRunning();
         return deleteOperation.execute(key);
     }
 
@@ -76,7 +86,11 @@ public class InMemoryKeyValueStore<V> {
             }
             System.out.println("[" + Thread.currentThread().getName() + "] " + "STORE shutdown complete lockAcquired=" + acquired);
         }
+    }
 
-        //
+    private void ensureRunning() {
+        if (shutdown.get()) {
+            throw new IllegalStateException("InMemoryKeyValueStore is shut down");
+        }
     }
 }

@@ -32,14 +32,21 @@ public class StoreLock {
 
     public boolean tryReadLockAll(long timeout, TimeUnit unit) throws InterruptedException {
         long deadline = System.nanoTime() + unit.toNanos(timeout);
-        for (int i = 0; i < STRIPES; i++) {
-            long remaining = deadline - System.nanoTime();
-            if (remaining <= 0 || !locks[i].readLock().tryLock(remaining, TimeUnit.NANOSECONDS)) {
-                unlockReadFirst(i);
-                return false;
+        int acquired = 0;
+        try {
+            while (acquired < STRIPES) {
+                long remaining = deadline - System.nanoTime();
+                if (remaining <= 0 || !locks[acquired].readLock().tryLock(remaining, TimeUnit.NANOSECONDS)) {
+                    unlockReadFirst(acquired);
+                    return false;
+                }
+                acquired++;
             }
+            return true;
+        } catch (InterruptedException e) {
+            unlockReadFirst(acquired);
+            throw e;
         }
-        return true;
     }
 
     public void unlockReadAll() {

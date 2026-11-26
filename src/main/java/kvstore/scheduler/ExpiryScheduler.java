@@ -48,7 +48,8 @@ public class ExpiryScheduler {
         try {
             System.out.println("[" + Thread.currentThread().getName() + "] " + "SCHEDULER sweep attempt");
             sweep(storage);
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            System.out.println("[" + Thread.currentThread().getName() + "] " + "SCHEDULER sweep failed " + e);
         }
     }
 
