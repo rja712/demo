@@ -4,27 +4,21 @@ import kvstore.model.ValueEntry;
 
 import java.util.concurrent.ConcurrentHashMap;
 
-public class ConcurrentMapStorage {
+public class ConcurrentMapStorage<V> {
 
-    private static volatile ConcurrentMapStorage instance;
+    private static final ConcurrentMapStorage<?> INSTANCE = new ConcurrentMapStorage<>();
 
-    private final ConcurrentHashMap<String, ValueEntry<String>> map = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ValueEntry<V>> map = new ConcurrentHashMap<>();
 
     private ConcurrentMapStorage() {
     }
 
-    public static ConcurrentMapStorage getInstance() {
-        if (instance == null) {
-            synchronized (ConcurrentMapStorage.class) {
-                if (instance == null) {
-                    instance = new ConcurrentMapStorage();
-                }
-            }
-        }
-        return instance;
+    @SuppressWarnings("unchecked")
+    public static <V> ConcurrentMapStorage<V> getInstance() {
+        return (ConcurrentMapStorage<V>) INSTANCE;
     }
 
-    public ConcurrentHashMap<String, ValueEntry<String>> getMap() {
+    public ConcurrentHashMap<String, ValueEntry<V>> getMap() {
         return map;
     }
 }
