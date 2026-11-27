@@ -4,6 +4,12 @@
 - Use small, simple English sentences.
 - Always explain in simple language.
 - Do not use big words when a small word works.
+- Use points.
+- Use a direce tone with full sentence. Not literary.
+- One idea per point. (bold  some keyword if that is  the focus point of the sentence)
+- Give the answer first.
+- No long paragraphs.
+- Do not assume I know the topic.
 
 ## How to build
 - Do not over-engineer. Never, unless I ask for it.

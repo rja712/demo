@@ -1,5 +1,6 @@
 package com.mcod.kvstore;
 
+import com.mcod.kvstore.storage.Transaction;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.TestMethodOrder;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -79,6 +81,99 @@ class DataStoreManagerTest {
     }
 
     @Test
+    void transactionCommitAppliesEverything() {
+        manager.set("stay", "same", null);
+        manager.set("doomed", "old", null);
+
+        Boolean doomedExisted = manager.initiateTransaction(tx -> {
+            tx.set("x", "1", null);
+            tx.set("y", "2", 60L);
+            boolean existed = tx.delete("doomed");
+
+            assertEquals(Optional.of("1"), tx.get("x"));
+            assertEquals(Optional.empty(), tx.get("doomed"));
+            assertEquals(Optional.of("same"), tx.get("stay"));
+            assertEquals(Optional.empty(), manager.get("x"));
+            assertEquals(Optional.of("old"), manager.get("doomed"));
+            return existed;
+        });
+
+        assertTrue(doomedExisted);
+        assertEquals(Optional.of("1"), manager.get("x"));
+        assertEquals(Optional.of("2"), manager.get("y"));
+        assertEquals(Optional.empty(), manager.get("doomed"));
+        assertEquals(Optional.of("same"), manager.get("stay"));
+    }
+
+    @Test
+    void transactionThatThrowsChangesNothing() {
+        manager.set("keep", "same", null);
+        manager.set("remove-me", "here", null);
+
+        assertThrows(IllegalStateException.class, () -> manager.initiateTransaction(tx -> {
+            tx.set("keep", "changed", null);
+            tx.set("new-key", "value", null);
+            tx.delete("remove-me");
+            throw new IllegalStateException("boom");
+        }));
+
+        assertEquals(Optional.of("same"), manager.get("keep"));
+        assertEquals(Optional.empty(), manager.get("new-key"));
+        assertEquals(Optional.of("here"), manager.get("remove-me"));
+    }
+
+    @Test
+    void transactionCannotBeUsedAfterItFinishes() {
+        Transaction leaked = manager.initiateTransaction(tx -> tx);
+
+        assertThrows(IllegalStateException.class, () -> leaked.set("k", "v", null));
+        assertThrows(IllegalStateException.class, () -> leaked.get("k"));
+        assertThrows(IllegalStateException.class, leaked::commit);
+    }
+
+    @Test
+    void readerNeverSeesHalfACommit() throws InterruptedException {
+        List<String> keys = IntStream.range(0, 5).mapToObj(k -> "atomic-" + k).collect(Collectors.toList());
+        List<String> reversedKeys = new ArrayList<>(keys);
+        Collections.reverse(reversedKeys);
+        keys.forEach(key -> manager.set(key, "0", null));
+
+        AtomicBoolean writerDone = new AtomicBoolean(false);
+        ConcurrentLinkedQueue<String> problems = new ConcurrentLinkedQueue<>();
+        Thread reader = new Thread(() -> {
+            while (!writerDone.get()) {
+                checkValuesNeverDecrease(keys, problems);
+                checkValuesNeverDecrease(reversedKeys, problems);
+            }
+        }, "reader");
+        reader.start();
+
+        IntStream.rangeClosed(1, 5000).forEach(round -> manager.initiateTransaction(tx -> {
+            keys.forEach(key -> tx.set(key, Integer.toString(round), null));
+            return null;
+        }));
+        writerDone.set(true);
+        reader.join();
+
+        assertEquals(List.of(), List.copyOf(problems));
+        assertEquals(Optional.of("5000"), manager.get("atomic-0"));
+    }
+
+    @Test
+    void readCommittedSeesTheLatestValue() {
+        manager.set("latest", "1", null);
+
+        manager.initiateTransaction(tx -> {
+            assertEquals(Optional.of("1"), tx.get("latest"));
+
+            manager.set("latest", "2", null);
+
+            assertEquals(Optional.of("2"), tx.get("latest"));
+            return null;
+        });
+    }
+
+    @Test
     @Order(Integer.MAX_VALUE)
     void operationsAfterShutdownAreRejected() {
         manager.set("k", "v", null);
@@ -91,6 +186,19 @@ class DataStoreManagerTest {
         assertThrows(IllegalStateException.class, () -> manager.set("k", "v", null));
         assertThrows(IllegalStateException.class, () -> manager.set("k", "v", 5L));
         assertThrows(IllegalStateException.class, () -> manager.delete("k"));
+        assertThrows(IllegalStateException.class, () -> manager.initiateTransaction(tx -> null));
+    }
+
+    private void checkValuesNeverDecrease(List<String> keys, ConcurrentLinkedQueue<String> problems) {
+        int previous = -1;
+        for (String key : keys) {
+            int current = Integer.parseInt(manager.get(key).orElse("-1"));
+            if (current < previous) {
+                problems.add("half a commit at " + key + ": " + current + " after " + previous);
+                return;
+            }
+            previous = current;
+        }
     }
 
     private boolean waitForSize(int expected) throws InterruptedException {

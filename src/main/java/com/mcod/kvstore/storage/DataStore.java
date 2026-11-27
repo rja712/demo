@@ -2,42 +2,23 @@ package com.mcod.kvstore.storage;
 
 import com.mcod.kvstore.model.ValueEntry;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
-public class DataStore {
-    private static final long MAX_TTL_SECONDS = 315_360_000L;
-    private static final long MILLIS_PER_SECOND = 1000L;
 
+public class DataStore {
     private final ConcurrentHashMap<String, ValueEntry> map = new ConcurrentHashMap<>();
     private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
 
-    private static void validateKey(String key) {
+    static void validateKey(String key) {
         if (key == null) {
             throw new IllegalArgumentException("key must not be null");
         }
         if (key.isEmpty()) {
             throw new IllegalArgumentException("key must not be empty");
-        }
-    }
-
-    private static void validateValue(String value) {
-        if (value == null) {
-            throw new IllegalArgumentException("value must not be null");
-        }
-    }
-
-    private static void validateTtl(Long ttlSeconds) {
-        if (ttlSeconds == null) {
-            return;
-        }
-
-        boolean isTooSmall = ttlSeconds <= 0;
-        boolean isTooBig = ttlSeconds > MAX_TTL_SECONDS;
-        if (isTooSmall || isTooBig) {
-            throw new IllegalArgumentException("ttlSeconds must be between 1 and " + MAX_TTL_SECONDS);
         }
     }
 
@@ -76,26 +57,20 @@ public class DataStore {
         }
     }
 
-    public void set(String key, String value, Long ttlSeconds) {
-
+    public ValueEntry set(String key, String value, Long ttlSeconds) {
         validateKey(key);
-        validateValue(value);
-        validateTtl(ttlSeconds);
 
-        long expiresAtMillis = ValueEntry.NO_EXPIRY;
-        if (ttlSeconds != null) {
-            long ttlMillis = ttlSeconds * MILLIS_PER_SECOND;
-            expiresAtMillis = System.currentTimeMillis() + ttlMillis;
-        }
+        ValueEntry entry = new ValueEntry(value, ttlSeconds);
 
         Lock readLock = lock.readLock();
         readLock.lock();
         try {
-            map.put(key, new ValueEntry(value, expiresAtMillis));
+            map.put(key, entry);
             System.out.println("SET key=" + key + " ttlSeconds=" + ttlSeconds);
         } finally {
             readLock.unlock();
         }
+        return entry;
     }
 
     public boolean delete(String key) {
@@ -141,6 +116,24 @@ public class DataStore {
                     });
         } finally {
             readLock.unlock();
+        }
+    }
+
+
+    void commitTransaction(Map<String, ValueEntry> changes) {
+        Lock writeLock = lock.writeLock();
+        writeLock.lock();
+        try {
+            changes.forEach((key, entry) -> {
+                if (entry == Transaction.DELETE_MARKER) {
+                    map.remove(key);
+                } else {
+                    map.put(key, entry);
+                }
+            });
+            System.out.println("COMMIT changes=" + changes.size());
+        } finally {
+            writeLock.unlock();
         }
     }
 
