@@ -11,7 +11,7 @@ public class RepeatableReadTransaction implements Transaction {
 
     private final DataStore dataStore;
     private final LinkedHashMap<String, ValueEntry> changes = new LinkedHashMap<>();
-    private final Map<String, Optional<String>> touched = new HashMap<>();
+    private final Map<String, Optional<String>> rememberedReads = new HashMap<>();
     private boolean finished;
 
     public RepeatableReadTransaction(DataStore dataStore) {
@@ -21,10 +21,9 @@ public class RepeatableReadTransaction implements Transaction {
     @Override
     public void set(String key, String value, Long ttlSeconds) {
         validateActive();
-
         DataStore.validateKey(key);
 
-        changes.put(key, new ValueEntry(value, ttlSeconds));
+        changes.put(key, ValueEntry.create(value, ttlSeconds));
     }
 
     @Override
@@ -38,23 +37,17 @@ public class RepeatableReadTransaction implements Transaction {
         if (change == DELETE_MARKER) {
             return Optional.empty();
         }
-
-        long now = System.currentTimeMillis();
-        if (change.isExpired(now)) {
+        if (change.isExpired()) {
             return Optional.empty();
         }
-
         return Optional.of(change.value());
     }
 
     private Optional<String> readOnce(String key) {
-        if (touched.containsKey(key)) {
-            return touched.get(key);
+        if (!rememberedReads.containsKey(key)) {
+            rememberedReads.put(key, dataStore.get(key));
         }
-
-        Optional<String> value = dataStore.get(key);
-        touched.put(key, value);
-        return value;
+        return rememberedReads.get(key);
     }
 
     @Override
@@ -77,7 +70,7 @@ public class RepeatableReadTransaction implements Transaction {
     public void rollback() {
         finished = true;
         changes.clear();
-        touched.clear();
+        rememberedReads.clear();
     }
 
     private void validateActive() {

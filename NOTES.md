@@ -18,12 +18,12 @@
 - `ExpiryWorker`: one daemon thread, every second, removes expired entries. Failures are caught so it keeps running.
 - One `ReentrantReadWriteLock`: every operation takes the read lock (shared) and checks the shutdown flag inside it.
    This removes the check-then-act race.
-- `KVStoreManager` is an eager singleton and the only way in. Creating it builds the `DataStore`, the `ExpiryWorker` (which starts itself), and adds a JVM shutdown hook. Upstream calls `KVStoreManager.getInstance()` and uses `get`, `set`, `delete` and `size` on it (`size` comes straight from `DataStore`).
-- The manager owns the shutdown flag. Each operation checks the flag, then calls `DataStore`. `shutdown()` takes the write lock (so it waits for running operations), sets the flag, then stops the `ExpiryWorker`.
+- `KVStoreManager` is an eager singleton and the only way in. It is a thin front door: every public method forwards to one part. Creating it builds the `DataStore`, the `TransactionManager`, the `ExpiryWorker` (which starts itself), and adds a JVM shutdown hook. Upstream calls `KVStoreManager.getInstance()` and uses `get`, `set`, `delete`, `size`, `initiateTransaction` and `shutdown` on it.
+- `DataStore` owns the shutdown flag, because it is the class that takes the lock. Each operation checks the flag inside the lock. `DataStore.shutdown()` takes the write lock (so it waits for running operations) and sets the flag. `KVStoreManager.shutdown()` calls it, then stops the `ExpiryWorker`.
 - `DataStore` owns the business rules: key and value checks, TTL, expiry and the read lock around the map calls.
 - Objects are created with `new` in `KVStoreManagerTest (JUnit, src/test)` and passed in through constructors.
 
-- `KVStoreManager.initiateTransaction(Function<Transaction, R>)` creates a `Transaction` and passes it to the lambda. If the lambda finishes, the manager commits. If it throws, the changes are dropped. The lambda's result is returned.
+- `KVStoreManager.initiateTransaction(Function<Transaction, R>)` forwards to `TransactionManager.run`. It begins a `Transaction` for the isolation level and passes it to the lambda. If the lambda finishes, it commits. If it throws, it rolls back. The lambda's result is returned.
 - A `Transaction` keeps its changes in a private buffer (`LinkedHashMap`, with a marker for delete). `get` reads the buffer first, then the store. Nothing reaches the store until commit.
 - Commit takes the write lock of the one `ReentrantReadWriteLock` and applies every change. Readers wait, so they see all of a commit or none of it.
 - A finished `Transaction` throws if it is used again.

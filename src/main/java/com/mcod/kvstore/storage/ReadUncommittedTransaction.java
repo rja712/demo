@@ -2,16 +2,14 @@ package com.mcod.kvstore.storage;
 
 import com.mcod.kvstore.model.ValueEntry;
 
-import java.util.HashMap;
-import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 public class ReadUncommittedTransaction implements Transaction {
 
     private final DataStore dataStore;
-    private final Map<String, Optional<ValueEntry>> originals = new HashMap<>();
-    private final Map<String, Optional<ValueEntry>> written = new HashMap<>();
+    private final List<UndoRecord> undoLog = new ArrayList<>();
     private boolean finished;
 
     public ReadUncommittedTransaction(DataStore dataStore) {
@@ -22,9 +20,9 @@ public class ReadUncommittedTransaction implements Transaction {
     public void set(String key, String value, Long ttlSeconds) {
         validateActive();
 
-        rememberOriginal(key);
-        ValueEntry entry = dataStore.set(key, value, ttlSeconds);
-        written.put(key, Optional.of(entry));
+        ValueEntry oldEntry = dataStore.getEntry(key);
+        ValueEntry newEntry = dataStore.set(key, value, ttlSeconds);
+        undoLog.add(new UndoRecord(key, oldEntry, newEntry));
     }
 
     @Override
@@ -38,46 +36,35 @@ public class ReadUncommittedTransaction implements Transaction {
     public boolean delete(String key) {
         validateActive();
 
-        rememberOriginal(key);
-        written.put(key, Optional.empty());
-        return dataStore.delete(key);
+        ValueEntry oldEntry = dataStore.getEntry(key);
+        boolean existed = dataStore.delete(key);
+        undoLog.add(new UndoRecord(key, oldEntry, null));
+        return existed;
     }
 
     @Override
     public void commit() {
         validateActive();
         finished = true;
+        undoLog.clear();
     }
 
     @Override
     public void rollback() {
         finished = true;
-        originals.forEach(this::undo);
-    }
-
-    private void undo(String key, Optional<ValueEntry> original) {
-        ConcurrentHashMap<String, ValueEntry> map = dataStore.getMap();
-        Optional<ValueEntry> mine = written.get(key);
-
-        if (mine.isEmpty()) {
-            original.ifPresent(entry -> map.putIfAbsent(key, entry));
-        } else if (original.isPresent()) {
-            map.replace(key, mine.get(), original.get());
-        } else {
-            map.remove(key, mine.get());
+        for (int i = undoLog.size() - 1; i >= 0; i = i - 1) {
+            UndoRecord record = undoLog.get(i);
+            dataStore.undo(record.key(), record.oldEntry(), record.newEntry());
         }
-    }
-
-    private void rememberOriginal(String key) {
-        DataStore.validateKey(key);
-
-        Optional<ValueEntry> original = Optional.ofNullable(dataStore.getMap().get(key));
-        originals.putIfAbsent(key, original);
+        undoLog.clear();
     }
 
     private void validateActive() {
         if (finished) {
             throw new IllegalStateException("transaction is already finished");
         }
+    }
+
+    private record UndoRecord(String key, ValueEntry oldEntry, ValueEntry newEntry) {
     }
 }

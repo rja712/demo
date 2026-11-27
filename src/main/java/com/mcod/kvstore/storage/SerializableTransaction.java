@@ -11,7 +11,7 @@ public class SerializableTransaction implements Transaction {
 
     private final DataStore dataStore;
     private final LinkedHashMap<String, ValueEntry> changes = new LinkedHashMap<>();
-    private final Map<String, Optional<ValueEntry>> reads = new HashMap<>();
+    private final Map<String, ValueEntry> rememberedReads = new HashMap<>();
     private boolean finished;
 
     public SerializableTransaction(DataStore dataStore) {
@@ -21,10 +21,9 @@ public class SerializableTransaction implements Transaction {
     @Override
     public void set(String key, String value, Long ttlSeconds) {
         validateActive();
-
         DataStore.validateKey(key);
 
-        changes.put(key, new ValueEntry(value, ttlSeconds));
+        changes.put(key, ValueEntry.create(value, ttlSeconds));
     }
 
     @Override
@@ -38,33 +37,24 @@ public class SerializableTransaction implements Transaction {
         if (change == DELETE_MARKER) {
             return Optional.empty();
         }
-
-        long now = System.currentTimeMillis();
-        if (change.isExpired(now)) {
+        if (change.isExpired()) {
             return Optional.empty();
         }
-
         return Optional.of(change.value());
     }
 
     private Optional<String> readOnce(String key) {
-        DataStore.validateKey(key);
-
-        Optional<ValueEntry> seen = reads.get(key);
-        if (seen == null) {
-            seen = Optional.ofNullable(dataStore.getMap().get(key));
-            reads.put(key, seen);
+        if (!rememberedReads.containsKey(key)) {
+            rememberedReads.put(key, dataStore.getEntry(key));
         }
-        if (seen.isEmpty()) {
+
+        ValueEntry entry = rememberedReads.get(key);
+        if (entry == null) {
             return Optional.empty();
         }
-
-        ValueEntry entry = seen.get();
-        long now = System.currentTimeMillis();
-        if (entry.isExpired(now)) {
+        if (entry.isExpired()) {
             return Optional.empty();
         }
-
         return Optional.of(entry.value());
     }
 
@@ -81,14 +71,14 @@ public class SerializableTransaction implements Transaction {
     public void commit() {
         validateActive();
         finished = true;
-        dataStore.commitIfUnchanged(reads, changes);
+        dataStore.commitIfUnchanged(rememberedReads, changes);
     }
 
     @Override
     public void rollback() {
         finished = true;
         changes.clear();
-        reads.clear();
+        rememberedReads.clear();
     }
 
     private void validateActive() {

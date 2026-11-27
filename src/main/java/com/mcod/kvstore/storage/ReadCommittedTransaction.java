@@ -17,16 +17,14 @@ public class ReadCommittedTransaction implements Transaction {
 
     @Override
     public void set(String key, String value, Long ttlSeconds) {
-
         validateActive();
         DataStore.validateKey(key);
 
-        changes.put(key, new ValueEntry(value, ttlSeconds));
+        changes.put(key, ValueEntry.create(value, ttlSeconds));
     }
 
     @Override
     public Optional<String> get(String key) {
-
         validateActive();
 
         ValueEntry change = changes.get(key);
@@ -36,18 +34,14 @@ public class ReadCommittedTransaction implements Transaction {
         if (change == DELETE_MARKER) {
             return Optional.empty();
         }
-
-        long now = System.currentTimeMillis();
-        if (change.isExpired(now)) {
+        if (change.isExpired()) {
             return Optional.empty();
         }
-
         return Optional.of(change.value());
     }
 
     @Override
     public boolean delete(String key) {
-
         validateActive();
 
         boolean existed = get(key).isPresent();
