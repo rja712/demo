@@ -137,6 +137,22 @@ public class DataStore {
         }
     }
 
+    void commitIfUnchanged(Map<String, Optional<ValueEntry>> reads, Map<String, ValueEntry> changes) {
+        Lock writeLock = lock.writeLock();
+        writeLock.lock();
+        try {
+            reads.forEach((key, seen) -> {
+                ValueEntry current = map.get(key);
+                if (current != seen.orElse(null)) {
+                    throw new TransactionConflictException("key changed during transaction: " + key);
+                }
+            });
+            commitTransaction(changes);
+        } finally {
+            writeLock.unlock();
+        }
+    }
+
     public int size() {
         return map.size();
     }

@@ -5,6 +5,7 @@ import com.mcod.kvstore.storage.IsolationLevel;
 import com.mcod.kvstore.storage.ReadCommittedTransaction;
 import com.mcod.kvstore.storage.ReadUncommittedTransaction;
 import com.mcod.kvstore.storage.RepeatableReadTransaction;
+import com.mcod.kvstore.storage.SerializableTransaction;
 import com.mcod.kvstore.storage.Transaction;
 import com.mcod.kvstore.worker.ExpiryWorker;
 
@@ -74,6 +75,7 @@ public class KVStoreManager {
             case READ_UNCOMMITTED -> new ReadUncommittedTransaction(dataStore);
             case READ_COMMITTED -> new ReadCommittedTransaction(dataStore);
             case REPEATABLE_READ -> new RepeatableReadTransaction(dataStore);
+            case SERIALIZABLE -> new SerializableTransaction(dataStore);
         };
     }
 

@@ -4,11 +4,14 @@ import com.mcod.kvstore.storage.DataStore;
 import com.mcod.kvstore.storage.ReadCommittedTransaction;
 import com.mcod.kvstore.storage.ReadUncommittedTransaction;
 import com.mcod.kvstore.storage.RepeatableReadTransaction;
+import com.mcod.kvstore.storage.SerializableTransaction;
+import com.mcod.kvstore.storage.TransactionConflictException;
 import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class IsolationLevelTest {
     private final DataStore dataStore = new DataStore();
@@ -62,6 +65,61 @@ class IsolationLevelTest {
 
         tx.commit();
         assertEquals(Optional.of("x"), dataStore.get("mine"));
+    }
+
+    @Test
+    void serializableStopsALostUpdate() {
+        dataStore.set("x", "10", null);
+        SerializableTransaction first = new SerializableTransaction(dataStore);
+        SerializableTransaction second = new SerializableTransaction(dataStore);
+
+        first.get("x");
+        second.get("x");
+        first.set("x", "first", null);
+        second.set("x", "second", null);
+
+        first.commit();
+
+        assertThrows(TransactionConflictException.class, second::commit);
+        assertEquals(Optional.of("first"), dataStore.get("x"));
+    }
+
+    @Test
+    void serializableStopsReadSkew() {
+        dataStore.set("road", "old road", null);
+        dataStore.set("pin", "old pin", null);
+        SerializableTransaction tx = new SerializableTransaction(dataStore);
+
+        tx.get("road");
+        dataStore.set("road", "new road", null);
+        dataStore.set("pin", "new pin", null);
+        tx.get("pin");
+
+        assertThrows(TransactionConflictException.class, tx::commit);
+    }
+
+    @Test
+    void serializableStopsAKeyThatAppearsAfterReadingItMissing() {
+        SerializableTransaction tx = new SerializableTransaction(dataStore);
+
+        assertEquals(Optional.empty(), tx.get("new"));
+        dataStore.set("new", "here", null);
+
+        assertThrows(TransactionConflictException.class, tx::commit);
+    }
+
+    @Test
+    void serializableAllowsChangesToKeysItNeverRead() {
+        dataStore.set("read", "1", null);
+        SerializableTransaction tx = new SerializableTransaction(dataStore);
+
+        tx.get("read");
+        dataStore.set("other", "x", null);
+        dataStore.set("blind", "theirs", null);
+        tx.set("blind", "mine", null);
+        tx.commit();
+
+        assertEquals(Optional.of("mine"), dataStore.get("blind"));
     }
 
     @Test
