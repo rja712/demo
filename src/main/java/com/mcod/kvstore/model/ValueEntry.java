@@ -1,32 +1,32 @@
 package com.mcod.kvstore.model;
 
-import java.util.concurrent.TimeUnit;
-
 public record ValueEntry(String value, long expiresAt) {
 
     public static final long NO_EXPIRY = -1;
-    private static final long MAX_TTL_SECONDS = 315_360_000L;
+    private static final long MAX_TTL_SECONDS = 10L * 365 * 24 * 60 * 60;
 
-    public ValueEntry(String value, Long ttlSeconds) {
+    public static ValueEntry create(String value, Long ttlSeconds) {
+
         if (value == null) {
             throw new IllegalArgumentException("value must not be null");
         }
 
-        long expiresAt = NO_EXPIRY;
-        if (ttlSeconds != null) {
-            if (ttlSeconds <= 0 || ttlSeconds > MAX_TTL_SECONDS) {
-                throw new IllegalArgumentException("ttlSeconds must be between 1 and " + MAX_TTL_SECONDS);
-            }
-            expiresAt = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(ttlSeconds);
+        if (ttlSeconds == null) {
+            return new ValueEntry(value, NO_EXPIRY);
         }
 
-        this(value, expiresAt);
+        if (ttlSeconds <= 0 || ttlSeconds > MAX_TTL_SECONDS) {
+            throw new IllegalArgumentException("ttlSeconds must be between 1 and " + MAX_TTL_SECONDS);
+        }
+
+        long expiresAt = System.currentTimeMillis() + ttlSeconds * 1000;
+        return new ValueEntry(value, expiresAt);
     }
 
-    public boolean isExpired(Long now) {
+    public boolean isExpired() {
         if (expiresAt == NO_EXPIRY) {
             return false;
         }
-        return now >= expiresAt;
+        return System.currentTimeMillis() >= expiresAt;
     }
 }
