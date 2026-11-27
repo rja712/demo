@@ -11,13 +11,12 @@ public class ExpiryWorker {
 
     public ExpiryWorker(DataStore dataStore) {
         this.dataStore = dataStore;
-        expiryWorkerThread = Thread.ofPlatform()
-                .name("kvstore-expiry-worker")
-                .daemon(true)
-                .start(this::evictExpiredEntries);
+        expiryWorkerThread = new Thread(this::runUntilStopped, "kvstore-expiry-worker");
+        expiryWorkerThread.setDaemon(true);
+        expiryWorkerThread.start();
     }
 
-    private void evictExpiredEntries() {
+    private void runUntilStopped() {
         while (!Thread.currentThread().isInterrupted()) {
             try {
                 Thread.sleep(INTERVAL_MILLIS);
